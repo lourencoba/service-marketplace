@@ -1,60 +1,34 @@
-use axum::{
-    extract::State,
-    routing::get,
-    Json, Router,
-};
-use serde::Serialize;
-use sqlx::PgPool;
+mod db;
+mod state;
+mod routes;
+mod models;
+mod services;
+
+use crate::db::create_pool;
+use crate::routes::create_router;
+use crate::state::AppState;
 use std::net::SocketAddr;
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
-
-#[derive(Clone)]
-struct AppState {
-    db: PgPool,
-}
-
-#[derive(Serialize)]
-struct HealthResponse {
-    status: String,
-}
-
-async fn healthcheck(State(state): State<AppState>) -> Json<HealthResponse> {
-    // aqui você poderia fazer um SELECT 1 no banco pra testar
-    Json(HealthResponse {
-        status: "ok".to_string(),
-    })
-}
+use tokio::net::TcpListener;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // logging básico
-    tracing_subscriber::registry()
-        .with(tracing_subscriber::EnvFilter::new(
-            std::env::var("RUST_LOG").unwrap_or_else(|_| "meu-backend-rust=debug,tower_http=debug".into()),
-        ))
-        .with(tracing_subscriber::fmt::layer())
-        .init();
+  // carrega .env se existir
+  dotenvy::dotenv().ok();
 
-    // carrega .env se existir
-    dotenvy::dotenv().ok();
+  let database_url =
+    std::env::var("DATABASE_URL").expect("DATABASE_URL não definida");
 
-    let database_url =
-        std::env::var("DATABASE_URL").expect("DATABASE_URL não definida");
+  let pool = create_pool(&database_url).await?;
 
-    let pool = PgPool::connect(&database_url).await?;
+  let state = AppState::new(pool);
 
-    let state = AppState { db: pool };
+  let app = create_router(state);
 
-    let app = Router::new()
-        .route("/health", get(healthcheck))
-        .with_state(state);
+  let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
+  println!("listening on {}", addr);
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], 3000));
-    tracing::info!("listening on {}", addr);
+  let listener = TcpListener::bind(addr).await?;
+  axum::serve(listener, app).await?;
 
-    axum::Server::bind(&addr)
-        .serve(app.into_make_service())
-        .await?;
-
-    Ok(())
+  Ok(())
 }

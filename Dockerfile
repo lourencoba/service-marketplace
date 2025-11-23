@@ -1,9 +1,10 @@
 # 1) Stage de build
-FROM rust:1.81 as builder
+FROM rust:1.91 as builder
 
 WORKDIR /app
 
 # cache de dependências
+COPY migrations ./migrations
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 
