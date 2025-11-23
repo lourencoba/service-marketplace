@@ -1,0 +1,35 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16
+    container_name: rust_db
+    environment:
+      POSTGRES_USER: rustuser
+      POSTGRES_PASSWORD: rustpassword
+      POSTGRES_DB: rustdb
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rustuser -d rustdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build: .
+    container_name: rust_api
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://rustuser:rustpassword@db:5432/rustdb
+      RUST_LOG: meu-backend-rust=debug
+    ports:
+      - "3000:3000"
+    command: ["/app/meu-backend-rust"]
+
+volumes:
+  db_data:
